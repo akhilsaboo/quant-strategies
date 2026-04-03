@@ -1,0 +1,22 @@
+# Large data files (download via WRDS or scripts)
+crsp_monthly.csv
+compustat_annual.csv
+ccm_link.csv
+*.zip
+
+# Generated portfolio CSVs (re-run cross_category_signals.py to regenerate)
+portfolio_*.csv
+cross_category_results.csv
+all_signal_regressions.csv
+true_alpha_signals.csv
+category_breakdown.csv
+portfolio_comparison.csv
+portfolio_returns.csv
+
+# Python
+__pycache__/
+*.pyc
+.DS_Store
+
+# Old session logs
+quant_claude_code1txt

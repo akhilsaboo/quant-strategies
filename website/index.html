@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cross-Category Interaction Signals</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0a0e17;
+    --surface: #111827;
+    --surface2: #1a2235;
+    --border: #2a3550;
+    --text: #e2e8f0;
+    --text-muted: #94a3b8;
+    --accent: #3b82f6;
+    --green: #22c55e;
+    --red: #ef4444;
+    --orange: #f59e0b;
+    --purple: #a855f7;
+    --cyan: #06b6d4;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+  }
+
+  .container { max-width: 1280px; margin: 0 auto; padding: 0 24px; }
+
+  /* Hero */
+  .hero {
+    padding: 80px 0 60px;
+    text-align: center;
+    border-bottom: 1px solid var(--border);
+  }
+  .hero h1 {
+    font-size: 2.5rem;
+    font-weight: 700;
+    margin-bottom: 12px;
+    background: linear-gradient(135deg, #3b82f6, #a855f7);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .hero p { color: var(--text-muted); font-size: 1.15rem; max-width: 720px; margin: 0 auto; }
+  .hero .subtitle { margin-top: 24px; font-size: 0.95rem; color: var(--text-muted); }
+
+  /* Nav */
+  .nav {
+    position: sticky; top: 0; z-index: 100;
+    background: rgba(10,14,23,0.92); backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 0;
+  }
+  .nav-inner {
+    display: flex; gap: 8px; overflow-x: auto;
+    max-width: 1280px; margin: 0 auto; padding: 0 24px;
+  }
+  .nav a {
+    color: var(--text-muted); text-decoration: none;
+    padding: 8px 16px; border-radius: 8px; font-size: 0.9rem;
+    white-space: nowrap; transition: all 0.2s;
+  }
+  .nav a:hover, .nav a.active { background: var(--surface2); color: var(--text); }
+
+  /* Section */
+  section { padding: 60px 0; border-bottom: 1px solid var(--border); }
+  section:last-child { border-bottom: none; }
+  h2 { font-size: 1.8rem; margin-bottom: 8px; }
+  h3 { font-size: 1.2rem; margin-bottom: 12px; color: var(--accent); }
+  .section-subtitle { color: var(--text-muted); margin-bottom: 32px; font-size: 1.05rem; }
+
+  /* Cards */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    margin-bottom: 20px;
+  }
+  .card h3 { margin-bottom: 16px; }
+
+  /* Stats grid */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+  .stat-box {
+    background: var(--surface2);
+    border-radius: 8px;
+    padding: 16px;
+    text-align: center;
+  }
+  .stat-box .label { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; }
+  .stat-box .value { font-size: 1.4rem; font-weight: 700; margin-top: 4px; }
+  .stat-box .value.positive { color: var(--green); }
+  .stat-box .value.negative { color: var(--red); }
+
+  /* Chart container */
+  .chart-container {
+    position: relative;
+    height: 350px;
+    margin: 20px 0;
+  }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 4px; margin-bottom: 20px; }
+  .tab {
+    padding: 8px 20px; border-radius: 6px; cursor: pointer;
+    background: var(--surface2); color: var(--text-muted);
+    border: 1px solid transparent; font-size: 0.85rem; transition: all 0.2s;
+  }
+  .tab.active { background: var(--accent); color: white; border-color: var(--accent); }
+  .tab:hover:not(.active) { border-color: var(--border); color: var(--text); }
+
+  /* Calculation steps */
+  .calc-steps {
+    background: var(--surface2);
+    border-radius: 8px;
+    padding: 20px;
+    margin: 16px 0;
+  }
+  .calc-steps ol { padding-left: 20px; }
+  .calc-steps li {
+    margin-bottom: 8px;
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-size: 0.9rem;
+    color: var(--text-muted);
+  }
+
+  /* Two columns */
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 768px) { .two-col { grid-template-columns: 1fr; } }
+
+  /* Story box */
+  .story-box {
+    background: linear-gradient(135deg, rgba(59,130,246,0.08), rgba(168,85,247,0.08));
+    border: 1px solid rgba(59,130,246,0.2);
+    border-radius: 12px;
+    padding: 24px;
+    margin: 20px 0;
+  }
+  .story-box h4 { color: var(--accent); margin-bottom: 8px; font-size: 1rem; }
+  .story-box p { color: var(--text-muted); font-size: 0.95rem; }
+
+  /* Decade table */
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  th, td { padding: 10px 14px; text-align: right; font-size: 0.85rem; }
+  th { color: var(--text-muted); border-bottom: 1px solid var(--border); text-transform: uppercase; font-size: 0.75rem; letter-spacing: 0.5px; }
+  td { border-bottom: 1px solid var(--border); }
+  td:first-child, th:first-child { text-align: left; }
+  tr:last-child td { border-bottom: none; }
+
+  /* Factor exposure bars */
+  .factor-bar-container { margin: 8px 0; }
+  .factor-row { display: flex; align-items: center; margin: 6px 0; font-size: 0.85rem; }
+  .factor-label { width: 60px; color: var(--text-muted); }
+  .factor-bar-track { flex: 1; height: 20px; background: var(--surface2); border-radius: 4px; position: relative; overflow: hidden; }
+  .factor-bar {
+    position: absolute; top: 0; height: 100%; border-radius: 4px;
+    transition: width 0.5s ease;
+  }
+  .factor-value { width: 60px; text-align: right; font-family: monospace; }
+
+  /* Overview comparison cards */
+  .overview-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+    margin: 24px 0;
+  }
+  .overview-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    transition: border-color 0.2s;
+    cursor: pointer;
+  }
+  .overview-card:hover { border-color: var(--accent); }
+  .overview-card h4 { font-size: 1.05rem; margin-bottom: 12px; }
+  .overview-card .mini-stats { display: flex; gap: 16px; flex-wrap: wrap; }
+  .overview-card .mini-stat .label { font-size: 0.7rem; color: var(--text-muted); }
+  .overview-card .mini-stat .val { font-size: 1.1rem; font-weight: 600; }
+
+  /* View toggle */
+  .view-toggle { display: flex; gap: 4px; margin-bottom: 20px; background: var(--surface2); border-radius: 8px; padding: 4px; width: fit-content; }
+  .view-btn { padding: 6px 16px; border-radius: 6px; cursor: pointer; font-size: 0.85rem; color: var(--text-muted); transition: all 0.2s; }
+  .view-btn.active { background: var(--accent); color: white; }
+
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <div class="container">
+    <h1>Cross-Category Interaction Signals</h1>
+    <p>Novel quantitative strategies that combine known factors from different economic categories to generate alpha unexplained by standard risk models.</p>
+    <p class="subtitle">Built from CRSP/Compustat data (1963-2024) | Decile long-short portfolios | NYSE breakpoints</p>
+  </div>
+</div>
+
+<div class="nav">
+  <div class="nav-inner">
+    <a href="#overview" class="active">Overview</a>
+    <a href="#invest_x_payout">Invest x Payout</a>
+    <a href="#mom_x_quality">Mom x Quality</a>
+    <a href="#invest_x_accruals">Invest x Accruals</a>
+    <a href="#mom_x_invest">Mom x Invest</a>
+    <a href="#comparison">Comparison</a>
+  </div>
+</div>
+
+<div class="container">
+
+  <!-- OVERVIEW -->
+  <section id="overview">
+    <h2>Strategy Overview</h2>
+    <p class="section-subtitle">The core idea: factors from different economic categories that independently predict returns may interact in ways the market hasn't fully priced.</p>
+
+    <div class="card">
+      <h3>Why Interaction Signals?</h3>
+      <p style="color:var(--text-muted); margin-bottom:16px;">
+        Hundreds of individual return predictors have been documented in academic finance. Most are variations on a few themes: value, momentum, investment, profitability, and quality. The standard approach combines them linearly (e.g., Fama-French 5-factor model). But <strong>cross-category interactions</strong> capture something different: firms where multiple independent economic stories align simultaneously.
+      </p>
+      <p style="color:var(--text-muted);">
+        A firm with low asset growth is interesting. A firm paying high dividends is interesting. But a firm doing <em>both</em> is sending a qualitatively different signal — one of deliberate capital discipline — that neither factor alone captures. These interactions are the strategy.
+      </p>
+    </div>
+
+    <div class="overview-grid" id="overview-cards"></div>
+
+    <div class="card">
+      <h3>Combined Cumulative Returns (EW Long-Short)</h3>
+      <div class="chart-container"><canvas id="chart-overview-cumulative"></canvas></div>
+    </div>
+
+    <div class="card">
+      <h3>Rolling 12-Month Volatility</h3>
+      <div class="chart-container"><canvas id="chart-overview-vol"></canvas></div>
+    </div>
+  </section>
+
+  <!-- Strategy sections will be injected here -->
+  <div id="strategy-sections"></div>
+
+  <!-- COMPARISON -->
+  <section id="comparison">
+    <h2>Head-to-Head Comparison</h2>
+    <p class="section-subtitle">All four interaction signals side by side, with their individual component signals for reference.</p>
+
+    <div class="card">
+      <h3>Performance Summary</h3>
+      <table id="comparison-table">
+        <thead>
+          <tr>
+            <th style="text-align:left">Strategy</th>
+            <th>Ann. Return</th>
+            <th>Ann. Vol</th>
+            <th>Sharpe</th>
+            <th>Max DD</th>
+            <th>Hit Rate</th>
+            <th>FF6 Alpha (bps)</th>
+            <th>FF6 t-stat</th>
+          </tr>
+        </thead>
+        <tbody id="comparison-tbody"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>Drawdown Comparison</h3>
+      <div class="chart-container"><canvas id="chart-drawdown-comparison"></canvas></div>
+    </div>
+
+    <div class="card">
+      <h3>Key Insight: EW vs VW</h3>
+      <p style="color:var(--text-muted); margin-bottom:12px;">
+        Equal-weighted (EW) portfolios consistently outperform value-weighted (VW). This tells us the alpha is concentrated in <strong>smaller stocks</strong> — which is typical for anomalies. Large-cap stocks are more efficiently priced, so the mispricing that these signals exploit is primarily found among mid- and small-caps.
+      </p>
+      <table id="ew-vw-table">
+        <thead><tr><th style="text-align:left">Strategy</th><th>EW Sharpe</th><th>VW Sharpe</th><th>EW FF6 t</th><th>VW FF6 t</th></tr></thead>
+        <tbody id="ew-vw-tbody"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>Sub-Period Consistency (EW Long-Short)</h3>
+      <table id="decade-table">
+        <thead><tr><th style="text-align:left">Strategy</th><th>1970s</th><th>1980s</th><th>1990s</th><th>2000s</th><th>2010s</th><th>2020s</th></tr></thead>
+        <tbody id="decade-tbody"></tbody>
+      </table>
+      <p style="color:var(--text-muted); font-size:0.85rem; margin-top:12px;">Values shown are annualized Sharpe ratios per decade. Consistent positive Sharpe across decades suggests the signal is not a product of a single regime.</p>
+    </div>
+  </section>
+
+</div>
+
+<script>
+const COLORS = {
+  invest_x_payout: '#3b82f6',
+  mom_x_quality: '#a855f7',
+  invest_x_accruals: '#22c55e',
+  mom_x_invest: '#f59e0b',
+  benchmark: '#64748b',
+};
+
+let DATA = null;
+
+async function loadData() {
+  const resp = await fetch('data.json');
+  DATA = await resp.json();
+  render();
+}
+
+function render() {
+  renderOverviewCards();
+  renderOverviewCharts();
+  renderStrategySections();
+  renderComparison();
+  setupNav();
+}
+
+function renderOverviewCards() {
+  const container = document.getElementById('overview-cards');
+  let html = '';
+  for (const [key, strat] of Object.entries(DATA.strategies)) {
+    const s = strat.ew_ls.stats;
+    const retClass = s.ann_ret >= 0 ? 'positive' : 'negative';
+    html += `
+      <div class="overview-card" onclick="document.getElementById('${key}').scrollIntoView({behavior:'smooth'})">
+        <h4 style="color:${COLORS[key]}">${strat.name}</h4>
+        <div style="font-size:0.85rem; color:var(--text-muted); margin-bottom:12px;">
+          ${strat.category_a} + ${strat.category_b}
+        </div>
+        <div class="mini-stats">
+          <div class="mini-stat"><div class="label">Ann. Return</div><div class="val" style="color:${s.ann_ret>=0?'var(--green)':'var(--red)'}">${s.ann_ret}%</div></div>
+          <div class="mini-stat"><div class="label">Sharpe</div><div class="val">${s.sharpe}</div></div>
+          <div class="mini-stat"><div class="label">Ann. Vol</div><div class="val">${s.ann_vol}%</div></div>
+          <div class="mini-stat"><div class="label">FF6 t-stat</div><div class="val" style="color:${s.ff6_t>=2?'var(--green)':'var(--text-muted)'}">${s.ff6_t}</div></div>
+        </div>
+      </div>`;
+  }
+  container.innerHTML = html;
+}
+
+function makeChart(canvasId, config) {
+  const ctx = document.getElementById(canvasId).getContext('2d');
+  return new Chart(ctx, {
+    ...config,
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { color: '#94a3b8', font: { size: 11 } } },
+        tooltip: { backgroundColor: '#1a2235', borderColor: '#2a3550', borderWidth: 1 },
+      },
+      scales: {
+        x: { ticks: { color: '#64748b', maxTicksLimit: 10, font: { size: 10 } }, grid: { color: 'rgba(42,53,80,0.5)' } },
+        y: { ticks: { color: '#64748b', font: { size: 10 } }, grid: { color: 'rgba(42,53,80,0.5)' } },
+      },
+      ...config.options,
+    }
+  });
+}
+
+function sampleEvery(arr, n) {
+  return arr.filter((_, i) => i % n === 0 || i === arr.length - 1);
+}
+
+// Align benchmark data to a strategy's date range
+function alignBenchmark(stratDates, bmDates, bmValues, sampleRate) {
+  const bmMap = {};
+  for (let i = 0; i < bmDates.length; i++) bmMap[bmDates[i]] = bmValues[i];
+
+  const aligned = stratDates.map(d => bmMap[d] !== undefined ? bmMap[d] : null);
+  return sampleEvery(aligned, sampleRate);
+}
+
+// Rebase benchmark cumulative returns to start at 1.0 from the strategy's start date
+function rebaseBenchmarkCumulative(stratDates, bmDates, bmCumulative, sampleRate) {
+  const bmMap = {};
+  for (let i = 0; i < bmDates.length; i++) bmMap[bmDates[i]] = bmCumulative[i];
+
+  const startDate = stratDates[0];
+  const startVal = bmMap[startDate] || 1;
+  const aligned = stratDates.map(d => bmMap[d] !== undefined ? bmMap[d] / startVal : null);
+  return sampleEvery(aligned, sampleRate);
+}
+
+const SP500_DATASET_DEFAULTS = {
+  label: 'S&P 500',
+  borderColor: COLORS.benchmark,
+  backgroundColor: 'transparent',
+  borderWidth: 1.5,
+  borderDash: [6, 3],
+  pointRadius: 0,
+  tension: 0.1,
+};
+
+function renderOverviewCharts() {
+  const datasets = [];
+  const sampleRate = 3;
+
+  for (const [key, strat] of Object.entries(DATA.strategies)) {
+    datasets.push({
+      label: strat.short_name,
+      data: sampleEvery(strat.ew_ls.cumulative, sampleRate),
+      borderColor: COLORS[key],
+      backgroundColor: 'transparent',
+      borderWidth: 2,
+      pointRadius: 0,
+      tension: 0.1,
+    });
+  }
+
+  // Add S&P 500 benchmark (rebased to start at same point as first strategy)
+  const firstStrat = Object.values(DATA.strategies)[0];
+  const bmCum = rebaseBenchmarkCumulative(firstStrat.ew_ls.dates, DATA.benchmark.dates, DATA.benchmark.cumulative, sampleRate);
+  datasets.push({ ...SP500_DATASET_DEFAULTS, data: bmCum });
+
+  const labels = sampleEvery(firstStrat.ew_ls.dates, sampleRate);
+
+  makeChart('chart-overview-cumulative', {
+    type: 'line',
+    data: { labels, datasets },
+    options: { scales: { y: { title: { display: true, text: 'Growth of $1', color: '#64748b' } } } },
+  });
+
+  // Rolling vol
+  const volDatasets = [];
+  for (const [key, strat] of Object.entries(DATA.strategies)) {
+    volDatasets.push({
+      label: strat.short_name,
+      data: sampleEvery(strat.ew_ls.rolling_vol, sampleRate),
+      borderColor: COLORS[key],
+      backgroundColor: 'transparent',
+      borderWidth: 1.5,
+      pointRadius: 0,
+      tension: 0.2,
+    });
+  }
+  // Add S&P 500 vol
+  const bmVol = alignBenchmark(firstStrat.ew_ls.rolling_vol_dates, DATA.benchmark.rolling_vol_dates, DATA.benchmark.rolling_vol, sampleRate);
+  volDatasets.push({ ...SP500_DATASET_DEFAULTS, data: bmVol, tension: 0.2 });
+
+  makeChart('chart-overview-vol', {
+    type: 'line',
+    data: { labels: sampleEvery(firstStrat.ew_ls.rolling_vol_dates, sampleRate), datasets: volDatasets },
+    options: { scales: { y: { title: { display: true, text: 'Annualized Vol (%)', color: '#64748b' } } } },
+  });
+}
+
+function renderStrategySections() {
+  const container = document.getElementById('strategy-sections');
+  let html = '';
+
+  for (const [key, strat] of Object.entries(DATA.strategies)) {
+    const s = strat.ew_ls.stats;
+    const color = COLORS[key];
+
+    html += `
+    <section id="${key}">
+      <h2 style="color:${color}">${strat.name}</h2>
+      <p class="section-subtitle">${strat.category_a} + ${strat.category_b}</p>
+
+      <div class="card">
+        <h3>What This Strategy Does</h3>
+        <p style="color:var(--text-muted)">${strat.description}</p>
+      </div>
+
+      <div class="story-box">
+        <h4>Economic Story: Why It Should Persist</h4>
+        <p>${strat.economic_story}</p>
+      </div>
+
+      <div class="card">
+        <h3>Signal Construction</h3>
+        <div class="calc-steps">
+          <ol>
+            ${strat.calculation.map(c => `<li>${c}</li>`).join('')}
+          </ol>
+        </div>
+        <p style="color:var(--text-muted); font-size:0.85rem; margin-top:12px;">
+          Components: <strong>${strat.signal_a}</strong> from ${strat.category_a} category + <strong>${strat.signal_b}</strong> from ${strat.category_b} category.
+          NYSE stocks set decile breakpoints; all common stocks (NYSE/AMEX/NASDAQ) are assigned to deciles.
+        </p>
+      </div>
+
+      <!-- Stats -->
+      <div class="card">
+        <h3>Performance (EW Long-Short)</h3>
+        <div class="stats-grid">
+          <div class="stat-box"><div class="label">Ann. Return</div><div class="value ${s.ann_ret>=0?'positive':'negative'}">${s.ann_ret}%</div></div>
+          <div class="stat-box"><div class="label">Ann. Volatility</div><div class="value">${s.ann_vol}%</div></div>
+          <div class="stat-box"><div class="label">Sharpe Ratio</div><div class="value ${s.sharpe>=0.5?'positive':''}">${s.sharpe}</div></div>
+          <div class="stat-box"><div class="label">Max Drawdown</div><div class="value negative">${s.max_dd}%</div></div>
+          <div class="stat-box"><div class="label">Hit Rate</div><div class="value">${s.hit_rate}%</div></div>
+          <div class="stat-box"><div class="label">FF6 Alpha</div><div class="value ${s.ff6_alpha_bps>0?'positive':'negative'}">${s.ff6_alpha_bps} bps</div></div>
+          <div class="stat-box"><div class="label">FF6 t-stat</div><div class="value ${s.ff6_t>=2?'positive':''}">${s.ff6_t}</div></div>
+          <div class="stat-box"><div class="label">Months</div><div class="value">${s.n_months}</div></div>
+        </div>
+
+        <div class="two-col">
+          <div>
+            <h3 style="font-size:1rem">Monthly Return Distribution</h3>
+            <div class="stats-grid" style="grid-template-columns: 1fr 1fr;">
+              <div class="stat-box"><div class="label">Best Month</div><div class="value positive">${s.best_month}%</div></div>
+              <div class="stat-box"><div class="label">Worst Month</div><div class="value negative">${s.worst_month}%</div></div>
+              <div class="stat-box"><div class="label">Avg Win</div><div class="value positive">${s.avg_pos_month}%</div></div>
+              <div class="stat-box"><div class="label">Avg Loss</div><div class="value negative">${s.avg_neg_month}%</div></div>
+              <div class="stat-box"><div class="label">Skewness</div><div class="value">${s.skewness}</div></div>
+              <div class="stat-box"><div class="label">Kurtosis</div><div class="value">${s.kurtosis}</div></div>
+            </div>
+          </div>
+          <div>
+            <h3 style="font-size:1rem">Factor Exposures (FF6 Betas)</h3>
+            <div class="factor-bar-container">
+              ${renderFactorBars(s)}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Charts -->
+      <div class="card">
+        <h3>Cumulative Return</h3>
+        <div class="view-toggle">
+          <div class="view-btn active" onclick="toggleView('${key}', 'ew_ls', this)">EW L/S</div>
+          <div class="view-btn" onclick="toggleView('${key}', 'vw_ls', this)">VW L/S</div>
+          <div class="view-btn" onclick="toggleView('${key}', 'ew_long', this)">EW Long Only</div>
+        </div>
+        <div class="chart-container"><canvas id="chart-${key}-cumulative"></canvas></div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <h3>Rolling 12-Month Volatility</h3>
+          <div class="chart-container"><canvas id="chart-${key}-vol"></canvas></div>
+        </div>
+        <div class="card">
+          <h3>Drawdown</h3>
+          <div class="chart-container"><canvas id="chart-${key}-dd"></canvas></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Sub-Period Performance (EW L/S Sharpe Ratios)</h3>
+        <table>
+          <thead><tr><th style="text-align:left">Decade</th><th>Ann. Return</th><th>Ann. Vol</th><th>Sharpe</th><th>Months</th></tr></thead>
+          <tbody>
+            ${Object.entries(strat.ew_ls.decades).map(([decade, d]) => `
+              <tr>
+                <td style="text-align:left">${decade}</td>
+                <td style="color:${d.ann_ret>=0?'var(--green)':'var(--red)'}">${d.ann_ret}%</td>
+                <td>${d.ann_vol}%</td>
+                <td style="color:${d.sharpe>=0.5?'var(--green)':d.sharpe>=0?'var(--text)':'var(--red)'}">${d.sharpe}</td>
+                <td>${d.n_months}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+
+    </section>`;
+  }
+
+  container.innerHTML = html;
+
+  // Now render charts for each strategy
+  for (const [key, strat] of Object.entries(DATA.strategies)) {
+    renderStrategyCharts(key, strat);
+  }
+}
+
+function renderFactorBars(stats) {
+  const factors = [
+    { label: 'Mkt', value: stats.mkt_beta },
+    { label: 'SMB', value: stats.smb_beta },
+    { label: 'HML', value: stats.hml_beta },
+    { label: 'RMW', value: stats.rmw_beta },
+    { label: 'CMA', value: stats.cma_beta },
+    { label: 'Mom', value: stats.mom_beta },
+  ];
+  const maxAbs = Math.max(1, ...factors.map(f => Math.abs(f.value)));
+
+  return factors.map(f => {
+    const pct = (Math.abs(f.value) / maxAbs) * 45;
+    const isPos = f.value >= 0;
+    const color = isPos ? 'var(--green)' : 'var(--red)';
+    const left = isPos ? '50%' : `${50 - pct}%`;
+    return `
+      <div class="factor-row">
+        <div class="factor-label">${f.label}</div>
+        <div class="factor-bar-track">
+          <div style="position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--border)"></div>
+          <div class="factor-bar" style="left:${left};width:${pct}%;background:${color};opacity:0.7"></div>
+        </div>
+        <div class="factor-value" style="color:${color}">${f.value.toFixed(3)}</div>
+      </div>`;
+  }).join('');
+}
+
+const strategyCharts = {};
+
+function renderStrategyCharts(key, strat) {
+  const sampleRate = 3;
+  const color = COLORS[key];
+  const bm = DATA.benchmark;
+
+  // Cumulative — strategy + S&P 500
+  const bmCumRebased = rebaseBenchmarkCumulative(strat.ew_ls.dates, bm.dates, bm.cumulative, sampleRate);
+  const cumChart = makeChart(`chart-${key}-cumulative`, {
+    type: 'line',
+    data: {
+      labels: sampleEvery(strat.ew_ls.dates, sampleRate),
+      datasets: [
+        {
+          label: strat.short_name,
+          data: sampleEvery(strat.ew_ls.cumulative, sampleRate),
+          borderColor: color, backgroundColor: color + '15',
+          borderWidth: 2, pointRadius: 0, fill: true, tension: 0.1,
+        },
+        { ...SP500_DATASET_DEFAULTS, data: bmCumRebased },
+      ]
+    },
+    options: { scales: { y: { title: { display: true, text: 'Growth of $1', color: '#64748b' } } } },
+  });
+  strategyCharts[`${key}-cumulative`] = cumChart;
+  // Store current view so toggleView can rebase benchmark correctly
+  strategyCharts[`${key}-currentView`] = 'ew_ls';
+
+  // Rolling vol — strategy + S&P 500
+  const bmVolAligned = alignBenchmark(strat.ew_ls.rolling_vol_dates, bm.rolling_vol_dates, bm.rolling_vol, sampleRate);
+  makeChart(`chart-${key}-vol`, {
+    type: 'line',
+    data: {
+      labels: sampleEvery(strat.ew_ls.rolling_vol_dates, sampleRate),
+      datasets: [
+        {
+          label: strat.short_name + ' Vol',
+          data: sampleEvery(strat.ew_ls.rolling_vol, sampleRate),
+          borderColor: color, backgroundColor: color + '15',
+          borderWidth: 1.5, pointRadius: 0, fill: true, tension: 0.2,
+        },
+        { ...SP500_DATASET_DEFAULTS, label: 'S&P 500 Vol', data: bmVolAligned, tension: 0.2 },
+      ]
+    },
+    options: { scales: { y: { title: { display: true, text: 'Annualized Vol (%)', color: '#64748b' } } } },
+  });
+
+  // Drawdown — strategy + S&P 500
+  const bmDdAligned = alignBenchmark(strat.ew_ls.dates, bm.dates, bm.drawdown, sampleRate);
+  makeChart(`chart-${key}-dd`, {
+    type: 'line',
+    data: {
+      labels: sampleEvery(strat.ew_ls.dates, sampleRate),
+      datasets: [
+        {
+          label: strat.short_name + ' DD',
+          data: sampleEvery(strat.ew_ls.drawdown, sampleRate),
+          borderColor: '#ef4444', backgroundColor: 'rgba(239,68,68,0.1)',
+          borderWidth: 1.5, pointRadius: 0, fill: true, tension: 0.1,
+        },
+        {
+          label: 'S&P 500 DD',
+          data: bmDdAligned,
+          borderColor: COLORS.benchmark,
+          backgroundColor: 'transparent',
+          borderWidth: 1.5, borderDash: [6, 3], pointRadius: 0, tension: 0.1,
+        },
+      ]
+    },
+    options: { scales: { y: { title: { display: true, text: 'Drawdown (%)', color: '#64748b' } } } },
+  });
+}
+
+function toggleView(key, view, btn) {
+  const strat = DATA.strategies[key];
+  const data = strat[view];
+  const chart = strategyCharts[`${key}-cumulative`];
+  const sampleRate = 3;
+  const bm = DATA.benchmark;
+
+  // Update strategy data
+  chart.data.labels = sampleEvery(data.dates, sampleRate);
+  chart.data.datasets[0].data = sampleEvery(data.cumulative, sampleRate);
+
+  // Update S&P 500 benchmark (rebase to this view's date range)
+  const bmCumRebased = rebaseBenchmarkCumulative(data.dates, bm.dates, bm.cumulative, sampleRate);
+  chart.data.datasets[1].data = bmCumRebased;
+
+  chart.update();
+
+  btn.parentElement.querySelectorAll('.view-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+function renderComparison() {
+  // Main comparison table — strategies + S&P 500 benchmark
+  const tbody = document.getElementById('comparison-tbody');
+  let rows = '';
+  for (const [key, strat] of Object.entries(DATA.strategies)) {
+    const s = strat.ew_ls.stats;
+    rows += `<tr>
+      <td style="text-align:left;color:${COLORS[key]}">${strat.name}</td>
+      <td style="color:${s.ann_ret>=0?'var(--green)':'var(--red)'}">${s.ann_ret}%</td>
+      <td>${s.ann_vol}%</td>
+      <td>${s.sharpe}</td>
+      <td style="color:var(--red)">${s.max_dd}%</td>
+      <td>${s.hit_rate}%</td>
+      <td style="color:${s.ff6_alpha_bps>0?'var(--green)':'var(--red)'}">${s.ff6_alpha_bps}</td>
+      <td style="color:${s.ff6_t>=2?'var(--green)':'var(--text-muted)'}">${s.ff6_t}</td>
+    </tr>`;
+  }
+  // S&P 500 benchmark row
+  const bm = DATA.benchmark.stats;
+  rows += `<tr style="border-top:2px solid var(--border)">
+    <td style="text-align:left;color:${COLORS.benchmark}">S&P 500 (Benchmark)</td>
+    <td style="color:${bm.ann_ret>=0?'var(--green)':'var(--red)'}">${bm.ann_ret}%</td>
+    <td>${bm.ann_vol}%</td>
+    <td>${bm.sharpe}</td>
+    <td style="color:var(--red)">${bm.max_dd}%</td>
+    <td>${bm.hit_rate}%</td>
+    <td style="color:var(--text-muted)">-</td>
+    <td style="color:var(--text-muted)">-</td>
+  </tr>`;
+  tbody.innerHTML = rows;
+
+  // EW vs VW table
+  const ewvwBody = document.getElementById('ew-vw-tbody');
+  let ewvwRows = '';
+  for (const [key, strat] of Object.entries(DATA.strategies)) {
+    const ew = strat.ew_ls.stats;
+    const vw = strat.vw_ls.stats;
+    ewvwRows += `<tr>
+      <td style="text-align:left;color:${COLORS[key]}">${strat.short_name}</td>
+      <td style="color:var(--green)">${ew.sharpe}</td>
+      <td style="color:${vw.sharpe>=0?'var(--text)':'var(--red)'}">${vw.sharpe}</td>
+      <td style="color:${ew.ff6_t>=2?'var(--green)':'var(--text-muted)'}">${ew.ff6_t}</td>
+      <td style="color:${vw.ff6_t>=2?'var(--green)':'var(--text-muted)'}">${vw.ff6_t}</td>
+    </tr>`;
+  }
+  ewvwBody.innerHTML = ewvwRows;
+
+  // Decade table
+  const decadeBody = document.getElementById('decade-tbody');
+  let decadeRows = '';
+  const decades = ['1970s', '1980s', '1990s', '2000s', '2010s', '2020s'];
+  for (const [key, strat] of Object.entries(DATA.strategies)) {
+    decadeRows += `<tr><td style="text-align:left;color:${COLORS[key]}">${strat.short_name}</td>`;
+    for (const d of decades) {
+      const val = strat.ew_ls.decades[d];
+      if (val) {
+        const color = val.sharpe >= 0.5 ? 'var(--green)' : val.sharpe >= 0 ? 'var(--text)' : 'var(--red)';
+        decadeRows += `<td style="color:${color}">${val.sharpe}</td>`;
+      } else {
+        decadeRows += `<td style="color:var(--text-muted)">-</td>`;
+      }
+    }
+    decadeRows += '</tr>';
+  }
+  decadeBody.innerHTML = decadeRows;
+
+  // Drawdown comparison chart
+  const sampleRate = 3;
+  const ddDatasets = [];
+  const firstStratDates = Object.values(DATA.strategies)[0].ew_ls.dates;
+  for (const [key, strat] of Object.entries(DATA.strategies)) {
+    ddDatasets.push({
+      label: strat.short_name,
+      data: sampleEvery(strat.ew_ls.drawdown, sampleRate),
+      borderColor: COLORS[key],
+      backgroundColor: 'transparent',
+      borderWidth: 1.5,
+      pointRadius: 0,
+      tension: 0.1,
+    });
+  }
+  // Add S&P 500 drawdown
+  const bmDdComp = alignBenchmark(firstStratDates, DATA.benchmark.dates, DATA.benchmark.drawdown, sampleRate);
+  ddDatasets.push({
+    label: 'S&P 500',
+    data: bmDdComp,
+    borderColor: COLORS.benchmark,
+    backgroundColor: 'transparent',
+    borderWidth: 1.5, borderDash: [6, 3], pointRadius: 0, tension: 0.1,
+  });
+  makeChart('chart-drawdown-comparison', {
+    type: 'line',
+    data: {
+      labels: sampleEvery(firstStratDates, sampleRate),
+      datasets: ddDatasets,
+    },
+    options: { scales: { y: { title: { display: true, text: 'Drawdown (%)', color: '#64748b' } } } },
+  });
+}
+
+function setupNav() {
+  const links = document.querySelectorAll('.nav a');
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        links.forEach(l => l.classList.remove('active'));
+        const link = document.querySelector(`.nav a[href="#${entry.target.id}"]`);
+        if (link) link.classList.add('active');
+      }
+    });
+  }, { rootMargin: '-100px 0px -60% 0px' });
+
+  document.querySelectorAll('section').forEach(s => observer.observe(s));
+}
+
+loadData();
+</script>
+
+</body>
+</html>
