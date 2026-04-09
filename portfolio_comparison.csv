@@ -1,0 +1,8 @@
+Portfolio,Ann Return (%),Ann Vol (%),Sharpe,Max DD (%),Hit Rate,N Months
+EW Long-Only (Survivors),10.28,2.31,2.219,-3.08,0.937,618
+EW Long-Short (Top/Bot Half),4.76,5.25,-0.014,-19.89,0.662,618
+t-Stat Weighted (VW proxy),6.99,1.31,1.746,-0.29,0.961,618
+Sharpe-Score Weighted,8.51,1.81,2.198,-0.32,0.937,618
+Novel 1: Ortho Alpha,-0.33,1.57,-3.823,-11.7,0.467,396
+Novel 2: Regime-Conditional,5.58,1.66,0.388,-3.67,0.875,618
+Benchmark: Mkt-RF,7.14,15.4,0.18,-55.37,0.601,751
