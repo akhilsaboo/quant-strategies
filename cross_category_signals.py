@@ -21,6 +21,7 @@ For each signal (individual + interaction), we:
   - Run CAPM and 6-factor alpha regressions
 """
 
+import os
 import warnings
 import numpy as np
 import pandas as pd
@@ -29,7 +30,7 @@ from datetime import datetime
 
 warnings.filterwarnings("ignore")
 
-DATA_DIR = "/Users/akhilsaboo/Documents/quant"
+DATA_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # ═════════════════════════════════════════════════════════════════════════════
 # STEP 1: LOAD AND MERGE DATA

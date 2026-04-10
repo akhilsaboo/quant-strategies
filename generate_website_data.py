@@ -5,12 +5,13 @@ and outputs everything as a single JSON file the HTML page consumes.
 """
 
 import json
+import os
 import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 import zipfile, io
 
-DATA_DIR = "/Users/akhilsaboo/Documents/quant"
+DATA_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # ═════════════════════════════════════════════════════════════════════════════
 # Load factor data for regressions
