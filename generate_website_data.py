@@ -300,6 +300,17 @@ print(f"  Benchmark (S&P 500 proxy): {len(mkt_ret)} months, Ann Ret={bm_ann_ret*
 # Save JSON
 # ═════════════════════════════════════════════════════════════════════════════
 
+output["factors"] = {
+    "dates": [d.strftime("%Y-%m") for d in factors.index],
+    "Mkt_RF": [round(v, 6) for v in factors["Mkt-RF"].tolist()],
+    "RF":     [round(v, 6) for v in factors["RF"].tolist()],
+    "SMB":    [round(v, 6) for v in factors["SMB"].tolist()],
+    "HML":    [round(v, 6) for v in factors["HML"].tolist()],
+    "RMW":    [round(v, 6) for v in factors["RMW"].tolist()],
+    "CMA":    [round(v, 6) for v in factors["CMA"].tolist()],
+    "Mom":    [round(v, 6) for v in factors["Mom"].tolist()],
+}
+
 with open(f"{DATA_DIR}/website/data.json", "w") as f:
     json.dump(output, f)
 

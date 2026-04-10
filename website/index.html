@@ -57,7 +57,7 @@
     padding: 12px 0;
   }
   .nav-inner {
-    display: flex; gap: 8px; overflow-x: auto;
+    display: flex; gap: 8px; overflow-x: auto; align-items: center;
     max-width: 1280px; margin: 0 auto; padding: 0 24px;
   }
   .nav a {
@@ -66,6 +66,18 @@
     white-space: nowrap; transition: all 0.2s;
   }
   .nav a:hover, .nav a.active { background: var(--surface2); color: var(--text); }
+
+  .year-filter {
+    display: flex; align-items: center; gap: 8px;
+    margin-left: auto; white-space: nowrap; flex-shrink: 0;
+    padding: 4px 12px; background: var(--surface2);
+    border: 1px solid var(--border); border-radius: 8px;
+  }
+  .year-filter label { font-size: 0.8rem; color: var(--text-muted); }
+  .year-filter span { font-size: 0.85rem; color: var(--text); font-weight: 600; min-width: 38px; }
+  .year-filter input[type=range] {
+    width: 100px; accent-color: var(--accent); cursor: pointer;
+  }
 
   /* Section */
   section { padding: 60px 0; border-bottom: 1px solid var(--border); }
@@ -215,6 +227,11 @@
     <a href="#invest_x_accruals">Invest x Accruals</a>
     <a href="#mom_x_invest">Mom x Invest</a>
     <a href="#comparison">Comparison</a>
+    <div class="year-filter">
+      <label for="year-slider">From</label>
+      <input type="range" id="year-slider" min="1970" max="2020" step="1" value="2000">
+      <span id="year-label">2000</span>
+    </div>
   </div>
 </div>
 
@@ -326,6 +343,7 @@ function render() {
   renderStrategySections();
   renderComparison();
   setupNav();
+  setupYearSlider();
 }
 
 function renderOverviewCards() {
@@ -376,6 +394,252 @@ function sampleEvery(arr, n) {
   return arr.filter((_, i) => i % n === 0 || i === arr.length - 1);
 }
 
+let CHART_START = "2000-01";
+
+// Filter parallel arrays to only include dates >= CHART_START
+function filterFrom(dates, ...arrays) {
+  const startIdx = dates.findIndex(d => d >= CHART_START);
+  if (startIdx === -1) return [dates, ...arrays];
+  return [dates.slice(startIdx), ...arrays.map(a => a.slice(startIdx))];
+}
+
+function rerenderAllCharts() {
+  const allIds = [
+    'chart-overview-cumulative',
+    'chart-overview-vol',
+    'chart-drawdown-comparison',
+    ...Object.keys(DATA.strategies).flatMap(key => [
+      `chart-${key}-cumulative`,
+      `chart-${key}-vol`,
+      `chart-${key}-dd`,
+    ]),
+  ];
+  for (const id of allIds) {
+    const existing = Chart.getChart(id);
+    if (existing) existing.destroy();
+  }
+  Object.keys(strategyCharts).forEach(k => delete strategyCharts[k]);
+
+  renderOverviewCharts();
+  for (const [key, strat] of Object.entries(DATA.strategies)) {
+    renderStrategyCharts(key, strat);
+  }
+  renderComparisonCharts();
+}
+
+function setupYearSlider() {
+  const slider = document.getElementById('year-slider');
+  const label = document.getElementById('year-label');
+  slider.addEventListener('input', () => {
+    label.textContent = slider.value;
+    CHART_START = `${slider.value}-01`;
+    rerenderAllCharts();
+    updateAllStats();
+  });
+}
+
+// ── OLS helpers ───────────────────────────────────────────────────────────────
+
+function invertMatrix(A) {
+  const n = A.length;
+  const M = A.map((row, i) => {
+    const aug = [...row, ...new Array(n).fill(0)];
+    aug[n + i] = 1;
+    return aug;
+  });
+  for (let col = 0; col < n; col++) {
+    let maxRow = col;
+    for (let row = col + 1; row < n; row++) {
+      if (Math.abs(M[row][col]) > Math.abs(M[maxRow][col])) maxRow = row;
+    }
+    [M[col], M[maxRow]] = [M[maxRow], M[col]];
+    const pivot = M[col][col];
+    if (Math.abs(pivot) < 1e-12) return null;
+    for (let j = 0; j < 2 * n; j++) M[col][j] /= pivot;
+    for (let row = 0; row < n; row++) {
+      if (row === col) continue;
+      const f = M[row][col];
+      for (let j = 0; j < 2 * n; j++) M[row][j] -= f * M[col][j];
+    }
+  }
+  return M.map(row => row.slice(n));
+}
+
+// Returns {alpha, alphaT, betas} given excess returns y and factor columns xCols
+function olsRegress(y, xCols) {
+  const n = y.length;
+  const k = xCols.length + 1;
+  const X = y.map((_, i) => [1, ...xCols.map(c => c[i])]);
+
+  const XtX = Array.from({length: k}, () => new Array(k).fill(0));
+  const Xty = new Array(k).fill(0);
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < k; j++) {
+      Xty[j] += X[i][j] * y[i];
+      for (let l = 0; l < k; l++) XtX[j][l] += X[i][j] * X[i][l];
+    }
+  }
+
+  const XtXinv = invertMatrix(XtX);
+  if (!XtXinv) return null;
+
+  const beta = XtXinv.map(row => row.reduce((s, v, j) => s + v * Xty[j], 0));
+
+  let sse = 0;
+  for (let i = 0; i < n; i++) {
+    const yhat = X[i].reduce((s, v, j) => s + v * beta[j], 0);
+    sse += (y[i] - yhat) ** 2;
+  }
+  const sigma2 = sse / (n - k);
+  const seAlpha = Math.sqrt(sigma2 * XtXinv[0][0]);
+
+  return { alpha: beta[0], alphaT: beta[0] / seAlpha, betas: beta.slice(1) };
+}
+
+// ── Dynamic stat computation ──────────────────────────────────────────────────
+
+function computeStats(monthlyDates, monthlyReturnsPct) {
+  const startIdx = monthlyDates.findIndex(d => d >= CHART_START);
+  if (startIdx === -1) return null;
+  const dates = monthlyDates.slice(startIdx);
+  const rets = monthlyReturnsPct.slice(startIdx).map(v => v / 100);
+  const n = rets.length;
+  if (n < 12) return null;
+
+  const mean = rets.reduce((a, b) => a + b, 0) / n;
+  const variance = rets.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1);
+  const std = Math.sqrt(variance);
+
+  const annRet = mean * 12 * 100;
+  const annVol = std * Math.sqrt(12) * 100;
+  const sharpe = annVol > 0 ? annRet / annVol : 0;
+
+  let cum = 1, runMax = 1, maxDD = 0;
+  for (const r of rets) {
+    cum *= (1 + r);
+    runMax = Math.max(runMax, cum);
+    maxDD = Math.min(maxDD, (cum / runMax) - 1);
+  }
+
+  const pos = rets.filter(r => r > 0);
+  const neg = rets.filter(r => r < 0);
+  const m3 = rets.reduce((a, r) => a + ((r - mean) / std) ** 3, 0) / n;
+  const m4 = rets.reduce((a, r) => a + ((r - mean) / std) ** 4, 0) / n - 3;
+
+  const result = {
+    ann_ret:       r2(annRet),
+    ann_vol:       r2(annVol),
+    sharpe:        r3(sharpe),
+    max_dd:        r2(maxDD * 100),
+    hit_rate:      r1((pos.length / n) * 100),
+    best_month:    r2(Math.max(...rets) * 100),
+    worst_month:   r2(Math.min(...rets) * 100),
+    avg_pos_month: pos.length > 0 ? r2(pos.reduce((a,b)=>a+b,0)/pos.length*100) : 0,
+    avg_neg_month: neg.length > 0 ? r2(neg.reduce((a,b)=>a+b,0)/neg.length*100) : 0,
+    skewness:      r3(m3),
+    kurtosis:      r3(m4),
+    n_months:      n,
+    ff6_alpha_bps: null, ff6_t: null,
+    mkt_beta: null, smb_beta: null, hml_beta: null,
+    rmw_beta: null, cma_beta: null, mom_beta: null,
+  };
+
+  // Factor regression
+  if (DATA.factors) {
+    const fIdx = {};
+    DATA.factors.dates.forEach((d, i) => fIdx[d] = i);
+    const y = [], mkt = [], smb = [], hml = [], rmw = [], cma = [], mom = [], rf = [];
+    for (let i = 0; i < dates.length; i++) {
+      const fi = fIdx[dates[i]];
+      if (fi === undefined) continue;
+      rf.push(DATA.factors.RF[fi]);
+      y.push(rets[i] - DATA.factors.RF[fi]);
+      mkt.push(DATA.factors.Mkt_RF[fi]);
+      smb.push(DATA.factors.SMB[fi]);
+      hml.push(DATA.factors.HML[fi]);
+      rmw.push(DATA.factors.RMW[fi]);
+      cma.push(DATA.factors.CMA[fi]);
+      mom.push(DATA.factors.Mom[fi]);
+    }
+    const ff6 = olsRegress(y, [mkt, smb, hml, rmw, cma, mom]);
+    if (ff6) {
+      result.ff6_alpha_bps = r1(ff6.alpha * 10000);
+      result.ff6_t         = r2(ff6.alphaT);
+      result.mkt_beta = r3(ff6.betas[0]);
+      result.smb_beta = r3(ff6.betas[1]);
+      result.hml_beta = r3(ff6.betas[2]);
+      result.rmw_beta = r3(ff6.betas[3]);
+      result.cma_beta = r3(ff6.betas[4]);
+      result.mom_beta = r3(ff6.betas[5]);
+    }
+  }
+
+  return result;
+}
+
+function r1(v) { return Math.round(v * 10) / 10; }
+function r2(v) { return Math.round(v * 100) / 100; }
+function r3(v) { return Math.round(v * 1000) / 1000; }
+
+function updateAllStats() {
+  const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+
+  for (const [key, strat] of Object.entries(DATA.strategies)) {
+    const ew = computeStats(strat.ew_ls.monthly_dates, strat.ew_ls.monthly_returns);
+    const vw = computeStats(strat.vw_ls.monthly_dates, strat.vw_ls.monthly_returns);
+    if (!ew) continue;
+
+    // Per-strategy stat boxes
+    setText(`stat-${key}-ann_ret`,       `${ew.ann_ret}%`);
+    setText(`stat-${key}-ann_vol`,       `${ew.ann_vol}%`);
+    setText(`stat-${key}-sharpe`,        ew.sharpe);
+    setText(`stat-${key}-max_dd`,        `${ew.max_dd}%`);
+    setText(`stat-${key}-hit_rate`,      `${ew.hit_rate}%`);
+    setText(`stat-${key}-n_months`,      ew.n_months);
+    setText(`stat-${key}-best_month`,    `${ew.best_month}%`);
+    setText(`stat-${key}-worst_month`,   `${ew.worst_month}%`);
+    setText(`stat-${key}-avg_pos_month`, `${ew.avg_pos_month}%`);
+    setText(`stat-${key}-avg_neg_month`, `${ew.avg_neg_month}%`);
+    setText(`stat-${key}-skewness`,      ew.skewness);
+    setText(`stat-${key}-kurtosis`,      ew.kurtosis);
+    if (ew.ff6_alpha_bps !== null) {
+      setText(`stat-${key}-ff6_alpha_bps`, `${ew.ff6_alpha_bps} bps`);
+      setText(`stat-${key}-ff6_t`,         ew.ff6_t);
+    }
+    const fbEl = document.getElementById(`factor-bars-${key}`);
+    if (fbEl) fbEl.innerHTML = renderFactorBars(ew);
+
+    // Comparison table
+    setText(`comp-${key}-ann_ret`,       `${ew.ann_ret}%`);
+    setText(`comp-${key}-ann_vol`,       `${ew.ann_vol}%`);
+    setText(`comp-${key}-sharpe`,        ew.sharpe);
+    setText(`comp-${key}-max_dd`,        `${ew.max_dd}%`);
+    setText(`comp-${key}-hit_rate`,      `${ew.hit_rate}%`);
+    if (ew.ff6_alpha_bps !== null) {
+      setText(`comp-${key}-ff6_alpha_bps`, ew.ff6_alpha_bps);
+      setText(`comp-${key}-ff6_t`,         ew.ff6_t);
+    }
+
+    // EW vs VW table
+    if (vw) {
+      setText(`ewvw-${key}-ew_sharpe`, ew.sharpe);
+      setText(`ewvw-${key}-vw_sharpe`, vw.sharpe);
+      if (ew.ff6_t !== null) setText(`ewvw-${key}-ew_ff6_t`, ew.ff6_t);
+      if (vw.ff6_t !== null) setText(`ewvw-${key}-vw_ff6_t`, vw.ff6_t);
+    }
+  }
+
+  // Benchmark row in comparison table
+  const bm = computeStats(DATA.benchmark.monthly_dates, DATA.benchmark.monthly_returns);
+  if (bm) {
+    setText('comp-bm-ann_ret',  `${bm.ann_ret}%`);
+    setText('comp-bm-ann_vol',  `${bm.ann_vol}%`);
+    setText('comp-bm-sharpe',   bm.sharpe);
+    setText('comp-bm-max_dd',   `${bm.max_dd}%`);
+    setText('comp-bm-hit_rate', `${bm.hit_rate}%`);
+  }
+}
+
 // Align benchmark data to a strategy's date range
 function alignBenchmark(stratDates, bmDates, bmValues, sampleRate) {
   const bmMap = {};
@@ -411,9 +675,12 @@ function renderOverviewCharts() {
   const sampleRate = 3;
 
   for (const [key, strat] of Object.entries(DATA.strategies)) {
+    const [dates, cumulative] = filterFrom(strat.ew_ls.dates, strat.ew_ls.cumulative);
+    // Rebase cumulative to start at 1.0 from CHART_START
+    const startVal = cumulative[0] || 1;
     datasets.push({
       label: strat.short_name,
-      data: sampleEvery(strat.ew_ls.cumulative, sampleRate),
+      data: sampleEvery(cumulative.map(v => v / startVal), sampleRate),
       borderColor: COLORS[key],
       backgroundColor: 'transparent',
       borderWidth: 2,
@@ -424,10 +691,11 @@ function renderOverviewCharts() {
 
   // Add S&P 500 benchmark (rebased to start at same point as first strategy)
   const firstStrat = Object.values(DATA.strategies)[0];
-  const bmCum = rebaseBenchmarkCumulative(firstStrat.ew_ls.dates, DATA.benchmark.dates, DATA.benchmark.cumulative, sampleRate);
+  const [firstDates] = filterFrom(firstStrat.ew_ls.dates);
+  const bmCum = rebaseBenchmarkCumulative(firstDates, DATA.benchmark.dates, DATA.benchmark.cumulative, sampleRate);
   datasets.push({ ...SP500_DATASET_DEFAULTS, data: bmCum });
 
-  const labels = sampleEvery(firstStrat.ew_ls.dates, sampleRate);
+  const labels = sampleEvery(firstDates, sampleRate);
 
   makeChart('chart-overview-cumulative', {
     type: 'line',
@@ -438,9 +706,10 @@ function renderOverviewCharts() {
   // Rolling vol
   const volDatasets = [];
   for (const [key, strat] of Object.entries(DATA.strategies)) {
+    const [volDates, rollingVol] = filterFrom(strat.ew_ls.rolling_vol_dates, strat.ew_ls.rolling_vol);
     volDatasets.push({
       label: strat.short_name,
-      data: sampleEvery(strat.ew_ls.rolling_vol, sampleRate),
+      data: sampleEvery(rollingVol, sampleRate),
       borderColor: COLORS[key],
       backgroundColor: 'transparent',
       borderWidth: 1.5,
@@ -449,12 +718,13 @@ function renderOverviewCharts() {
     });
   }
   // Add S&P 500 vol
-  const bmVol = alignBenchmark(firstStrat.ew_ls.rolling_vol_dates, DATA.benchmark.rolling_vol_dates, DATA.benchmark.rolling_vol, sampleRate);
+  const [firstVolDates] = filterFrom(firstStrat.ew_ls.rolling_vol_dates);
+  const bmVol = alignBenchmark(firstVolDates, DATA.benchmark.rolling_vol_dates, DATA.benchmark.rolling_vol, sampleRate);
   volDatasets.push({ ...SP500_DATASET_DEFAULTS, data: bmVol, tension: 0.2 });
 
   makeChart('chart-overview-vol', {
     type: 'line',
-    data: { labels: sampleEvery(firstStrat.ew_ls.rolling_vol_dates, sampleRate), datasets: volDatasets },
+    data: { labels: sampleEvery(firstVolDates, sampleRate), datasets: volDatasets },
     options: { scales: { y: { title: { display: true, text: 'Annualized Vol (%)', color: '#64748b' } } } },
   });
 }
@@ -499,31 +769,31 @@ function renderStrategySections() {
       <div class="card">
         <h3>Performance (EW Long-Short)</h3>
         <div class="stats-grid">
-          <div class="stat-box"><div class="label">Ann. Return</div><div class="value ${s.ann_ret>=0?'positive':'negative'}">${s.ann_ret}%</div></div>
-          <div class="stat-box"><div class="label">Ann. Volatility</div><div class="value">${s.ann_vol}%</div></div>
-          <div class="stat-box"><div class="label">Sharpe Ratio</div><div class="value ${s.sharpe>=0.5?'positive':''}">${s.sharpe}</div></div>
-          <div class="stat-box"><div class="label">Max Drawdown</div><div class="value negative">${s.max_dd}%</div></div>
-          <div class="stat-box"><div class="label">Hit Rate</div><div class="value">${s.hit_rate}%</div></div>
-          <div class="stat-box"><div class="label">FF6 Alpha</div><div class="value ${s.ff6_alpha_bps>0?'positive':'negative'}">${s.ff6_alpha_bps} bps</div></div>
-          <div class="stat-box"><div class="label">FF6 t-stat</div><div class="value ${s.ff6_t>=2?'positive':''}">${s.ff6_t}</div></div>
-          <div class="stat-box"><div class="label">Months</div><div class="value">${s.n_months}</div></div>
+          <div class="stat-box"><div class="label">Ann. Return</div><div class="value ${s.ann_ret>=0?'positive':'negative'}" id="stat-${key}-ann_ret">${s.ann_ret}%</div></div>
+          <div class="stat-box"><div class="label">Ann. Volatility</div><div class="value" id="stat-${key}-ann_vol">${s.ann_vol}%</div></div>
+          <div class="stat-box"><div class="label">Sharpe Ratio</div><div class="value ${s.sharpe>=0.5?'positive':''}" id="stat-${key}-sharpe">${s.sharpe}</div></div>
+          <div class="stat-box"><div class="label">Max Drawdown</div><div class="value negative" id="stat-${key}-max_dd">${s.max_dd}%</div></div>
+          <div class="stat-box"><div class="label">Hit Rate</div><div class="value" id="stat-${key}-hit_rate">${s.hit_rate}%</div></div>
+          <div class="stat-box"><div class="label">FF6 Alpha</div><div class="value ${s.ff6_alpha_bps>0?'positive':'negative'}" id="stat-${key}-ff6_alpha_bps">${s.ff6_alpha_bps} bps</div></div>
+          <div class="stat-box"><div class="label">FF6 t-stat</div><div class="value ${s.ff6_t>=2?'positive':''}" id="stat-${key}-ff6_t">${s.ff6_t}</div></div>
+          <div class="stat-box"><div class="label">Months</div><div class="value" id="stat-${key}-n_months">${s.n_months}</div></div>
         </div>
 
         <div class="two-col">
           <div>
             <h3 style="font-size:1rem">Monthly Return Distribution</h3>
             <div class="stats-grid" style="grid-template-columns: 1fr 1fr;">
-              <div class="stat-box"><div class="label">Best Month</div><div class="value positive">${s.best_month}%</div></div>
-              <div class="stat-box"><div class="label">Worst Month</div><div class="value negative">${s.worst_month}%</div></div>
-              <div class="stat-box"><div class="label">Avg Win</div><div class="value positive">${s.avg_pos_month}%</div></div>
-              <div class="stat-box"><div class="label">Avg Loss</div><div class="value negative">${s.avg_neg_month}%</div></div>
-              <div class="stat-box"><div class="label">Skewness</div><div class="value">${s.skewness}</div></div>
-              <div class="stat-box"><div class="label">Kurtosis</div><div class="value">${s.kurtosis}</div></div>
+              <div class="stat-box"><div class="label">Best Month</div><div class="value positive" id="stat-${key}-best_month">${s.best_month}%</div></div>
+              <div class="stat-box"><div class="label">Worst Month</div><div class="value negative" id="stat-${key}-worst_month">${s.worst_month}%</div></div>
+              <div class="stat-box"><div class="label">Avg Win</div><div class="value positive" id="stat-${key}-avg_pos_month">${s.avg_pos_month}%</div></div>
+              <div class="stat-box"><div class="label">Avg Loss</div><div class="value negative" id="stat-${key}-avg_neg_month">${s.avg_neg_month}%</div></div>
+              <div class="stat-box"><div class="label">Skewness</div><div class="value" id="stat-${key}-skewness">${s.skewness}</div></div>
+              <div class="stat-box"><div class="label">Kurtosis</div><div class="value" id="stat-${key}-kurtosis">${s.kurtosis}</div></div>
             </div>
           </div>
           <div>
             <h3 style="font-size:1rem">Factor Exposures (FF6 Betas)</h3>
-            <div class="factor-bar-container">
+            <div class="factor-bar-container" id="factor-bars-${key}">
               ${renderFactorBars(s)}
             </div>
           </div>
@@ -616,15 +886,18 @@ function renderStrategyCharts(key, strat) {
   const bm = DATA.benchmark;
 
   // Cumulative — strategy + S&P 500
-  const bmCumRebased = rebaseBenchmarkCumulative(strat.ew_ls.dates, bm.dates, bm.cumulative, sampleRate);
+  const [cumDates, cumulative] = filterFrom(strat.ew_ls.dates, strat.ew_ls.cumulative);
+  const startVal = cumulative[0] || 1;
+  const rebasedCumulative = cumulative.map(v => v / startVal);
+  const bmCumRebased = rebaseBenchmarkCumulative(cumDates, bm.dates, bm.cumulative, sampleRate);
   const cumChart = makeChart(`chart-${key}-cumulative`, {
     type: 'line',
     data: {
-      labels: sampleEvery(strat.ew_ls.dates, sampleRate),
+      labels: sampleEvery(cumDates, sampleRate),
       datasets: [
         {
           label: strat.short_name,
-          data: sampleEvery(strat.ew_ls.cumulative, sampleRate),
+          data: sampleEvery(rebasedCumulative, sampleRate),
           borderColor: color, backgroundColor: color + '15',
           borderWidth: 2, pointRadius: 0, fill: true, tension: 0.1,
         },
@@ -638,15 +911,16 @@ function renderStrategyCharts(key, strat) {
   strategyCharts[`${key}-currentView`] = 'ew_ls';
 
   // Rolling vol — strategy + S&P 500
-  const bmVolAligned = alignBenchmark(strat.ew_ls.rolling_vol_dates, bm.rolling_vol_dates, bm.rolling_vol, sampleRate);
+  const [volDates, rollingVol] = filterFrom(strat.ew_ls.rolling_vol_dates, strat.ew_ls.rolling_vol);
+  const bmVolAligned = alignBenchmark(volDates, bm.rolling_vol_dates, bm.rolling_vol, sampleRate);
   makeChart(`chart-${key}-vol`, {
     type: 'line',
     data: {
-      labels: sampleEvery(strat.ew_ls.rolling_vol_dates, sampleRate),
+      labels: sampleEvery(volDates, sampleRate),
       datasets: [
         {
           label: strat.short_name + ' Vol',
-          data: sampleEvery(strat.ew_ls.rolling_vol, sampleRate),
+          data: sampleEvery(rollingVol, sampleRate),
           borderColor: color, backgroundColor: color + '15',
           borderWidth: 1.5, pointRadius: 0, fill: true, tension: 0.2,
         },
@@ -657,15 +931,16 @@ function renderStrategyCharts(key, strat) {
   });
 
   // Drawdown — strategy + S&P 500
-  const bmDdAligned = alignBenchmark(strat.ew_ls.dates, bm.dates, bm.drawdown, sampleRate);
+  const [ddDates, drawdown] = filterFrom(strat.ew_ls.dates, strat.ew_ls.drawdown);
+  const bmDdAligned = alignBenchmark(ddDates, bm.dates, bm.drawdown, sampleRate);
   makeChart(`chart-${key}-dd`, {
     type: 'line',
     data: {
-      labels: sampleEvery(strat.ew_ls.dates, sampleRate),
+      labels: sampleEvery(ddDates, sampleRate),
       datasets: [
         {
           label: strat.short_name + ' DD',
-          data: sampleEvery(strat.ew_ls.drawdown, sampleRate),
+          data: sampleEvery(drawdown, sampleRate),
           borderColor: '#ef4444', backgroundColor: 'rgba(239,68,68,0.1)',
           borderWidth: 1.5, pointRadius: 0, fill: true, tension: 0.1,
         },
@@ -689,12 +964,14 @@ function toggleView(key, view, btn) {
   const sampleRate = 3;
   const bm = DATA.benchmark;
 
-  // Update strategy data
-  chart.data.labels = sampleEvery(data.dates, sampleRate);
-  chart.data.datasets[0].data = sampleEvery(data.cumulative, sampleRate);
+  // Update strategy data (filtered from CHART_START)
+  const [filteredDates, filteredCumulative] = filterFrom(data.dates, data.cumulative);
+  const startVal = filteredCumulative[0] || 1;
+  chart.data.labels = sampleEvery(filteredDates, sampleRate);
+  chart.data.datasets[0].data = sampleEvery(filteredCumulative.map(v => v / startVal), sampleRate);
 
   // Update S&P 500 benchmark (rebase to this view's date range)
-  const bmCumRebased = rebaseBenchmarkCumulative(data.dates, bm.dates, bm.cumulative, sampleRate);
+  const bmCumRebased = rebaseBenchmarkCumulative(filteredDates, bm.dates, bm.cumulative, sampleRate);
   chart.data.datasets[1].data = bmCumRebased;
 
   chart.update();
@@ -711,24 +988,24 @@ function renderComparison() {
     const s = strat.ew_ls.stats;
     rows += `<tr>
       <td style="text-align:left;color:${COLORS[key]}">${strat.name}</td>
-      <td style="color:${s.ann_ret>=0?'var(--green)':'var(--red)'}">${s.ann_ret}%</td>
-      <td>${s.ann_vol}%</td>
-      <td>${s.sharpe}</td>
-      <td style="color:var(--red)">${s.max_dd}%</td>
-      <td>${s.hit_rate}%</td>
-      <td style="color:${s.ff6_alpha_bps>0?'var(--green)':'var(--red)'}">${s.ff6_alpha_bps}</td>
-      <td style="color:${s.ff6_t>=2?'var(--green)':'var(--text-muted)'}">${s.ff6_t}</td>
+      <td id="comp-${key}-ann_ret" style="color:${s.ann_ret>=0?'var(--green)':'var(--red)'}">${s.ann_ret}%</td>
+      <td id="comp-${key}-ann_vol">${s.ann_vol}%</td>
+      <td id="comp-${key}-sharpe">${s.sharpe}</td>
+      <td id="comp-${key}-max_dd" style="color:var(--red)">${s.max_dd}%</td>
+      <td id="comp-${key}-hit_rate">${s.hit_rate}%</td>
+      <td id="comp-${key}-ff6_alpha_bps" style="color:${s.ff6_alpha_bps>0?'var(--green)':'var(--red)'}">${s.ff6_alpha_bps}</td>
+      <td id="comp-${key}-ff6_t" style="color:${s.ff6_t>=2?'var(--green)':'var(--text-muted)'}">${s.ff6_t}</td>
     </tr>`;
   }
   // S&P 500 benchmark row
   const bm = DATA.benchmark.stats;
   rows += `<tr style="border-top:2px solid var(--border)">
     <td style="text-align:left;color:${COLORS.benchmark}">S&P 500 (Benchmark)</td>
-    <td style="color:${bm.ann_ret>=0?'var(--green)':'var(--red)'}">${bm.ann_ret}%</td>
-    <td>${bm.ann_vol}%</td>
-    <td>${bm.sharpe}</td>
-    <td style="color:var(--red)">${bm.max_dd}%</td>
-    <td>${bm.hit_rate}%</td>
+    <td id="comp-bm-ann_ret" style="color:${bm.ann_ret>=0?'var(--green)':'var(--red)'}">${bm.ann_ret}%</td>
+    <td id="comp-bm-ann_vol">${bm.ann_vol}%</td>
+    <td id="comp-bm-sharpe">${bm.sharpe}</td>
+    <td id="comp-bm-max_dd" style="color:var(--red)">${bm.max_dd}%</td>
+    <td id="comp-bm-hit_rate">${bm.hit_rate}%</td>
     <td style="color:var(--text-muted)">-</td>
     <td style="color:var(--text-muted)">-</td>
   </tr>`;
@@ -742,10 +1019,10 @@ function renderComparison() {
     const vw = strat.vw_ls.stats;
     ewvwRows += `<tr>
       <td style="text-align:left;color:${COLORS[key]}">${strat.short_name}</td>
-      <td style="color:var(--green)">${ew.sharpe}</td>
-      <td style="color:${vw.sharpe>=0?'var(--text)':'var(--red)'}">${vw.sharpe}</td>
-      <td style="color:${ew.ff6_t>=2?'var(--green)':'var(--text-muted)'}">${ew.ff6_t}</td>
-      <td style="color:${vw.ff6_t>=2?'var(--green)':'var(--text-muted)'}">${vw.ff6_t}</td>
+      <td id="ewvw-${key}-ew_sharpe" style="color:var(--green)">${ew.sharpe}</td>
+      <td id="ewvw-${key}-vw_sharpe" style="color:${vw.sharpe>=0?'var(--text)':'var(--red)'}">${vw.sharpe}</td>
+      <td id="ewvw-${key}-ew_ff6_t" style="color:${ew.ff6_t>=2?'var(--green)':'var(--text-muted)'}">${ew.ff6_t}</td>
+      <td id="ewvw-${key}-vw_ff6_t" style="color:${vw.ff6_t>=2?'var(--green)':'var(--text-muted)'}">${vw.ff6_t}</td>
     </tr>`;
   }
   ewvwBody.innerHTML = ewvwRows;
@@ -769,14 +1046,19 @@ function renderComparison() {
   }
   decadeBody.innerHTML = decadeRows;
 
+  renderComparisonCharts();
+}
+
+function renderComparisonCharts() {
   // Drawdown comparison chart
   const sampleRate = 3;
   const ddDatasets = [];
-  const firstStratDates = Object.values(DATA.strategies)[0].ew_ls.dates;
+  const [firstStratDates] = filterFrom(Object.values(DATA.strategies)[0].ew_ls.dates);
   for (const [key, strat] of Object.entries(DATA.strategies)) {
+    const [ddDates, drawdown] = filterFrom(strat.ew_ls.dates, strat.ew_ls.drawdown);
     ddDatasets.push({
       label: strat.short_name,
-      data: sampleEvery(strat.ew_ls.drawdown, sampleRate),
+      data: sampleEvery(drawdown, sampleRate),
       borderColor: COLORS[key],
       backgroundColor: 'transparent',
       borderWidth: 1.5,
