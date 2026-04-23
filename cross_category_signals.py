@@ -21,6 +21,7 @@ For each signal (individual + interaction), we:
   - Run CAPM and 6-factor alpha regressions
 """
 
+import os
 import warnings
 import numpy as np
 import pandas as pd
@@ -29,7 +30,7 @@ from datetime import datetime
 
 warnings.filterwarnings("ignore")
 
-DATA_DIR = "/Users/akhilsaboo/Documents/quant"
+DATA_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # ═════════════════════════════════════════════════════════════════════════════
 # STEP 1: LOAD AND MERGE DATA
@@ -42,7 +43,7 @@ print("=" * 70)
 # --- CRSP ---
 crsp = pd.read_csv(f"{DATA_DIR}/crsp_monthly.csv", parse_dates=["date"])
 crsp["permno"] = crsp["permno"].astype(int)
-crsp["date"] = crsp["date"] + pd.offsets.MonthEnd(0)  # align to month-end
+crsp["date"] = crsp["date"].dt.to_period("M").dt.to_timestamp("M")  # align to month-end
 crsp["me"] = crsp["prc"].abs() * crsp["shrout"]  # market equity (in thousands)
 # Lag market cap by 1 month for VW portfolio weighting (avoids look-ahead bias)
 crsp = crsp.sort_values(["permno", "date"])
@@ -196,7 +197,7 @@ crsp["month"] = crsp["date"].dt.month
 signals_annual["signal_date"] = pd.to_datetime(
     signals_annual["merge_year"].astype(int).astype(str) + "-" +
     signals_annual["merge_month"].astype(int).astype(str).str.zfill(2) + "-01"
-) + pd.offsets.MonthEnd(0)
+).dt.to_period("M").dt.to_timestamp("M")
 
 # Standard Fama-French timing: fiscal year t data available from July t+1 to June t+2
 # For each signal, create 12 monthly rows (July to June) when it's "active"
@@ -209,7 +210,7 @@ for _, row in signals_annual.iterrows():
     # Signal is active for 12 months starting from the signal_date month
     for offset in range(12):
         dt = pd.Timestamp(year=yr, month=mo, day=1) + pd.DateOffset(months=offset)
-        dt = dt + pd.offsets.MonthEnd(0)
+        dt = dt.to_period("M").to_timestamp("M")
         entry = {"permno": row["permno"], "date": dt}
         for c in sig_cols:
             entry[c] = row[c]
@@ -487,7 +488,7 @@ mom.replace([-99.99, -999], np.nan, inplace=True)
 ff5_m = compound_monthly(ff5)
 mom_m = compound_monthly(mom)
 factors = ff5_m.join(mom_m, how="inner").dropna(subset=["Mkt-RF"])
-factors.index = factors.index + pd.offsets.MonthEnd(0)
+factors.index = factors.index.to_period("M").to_timestamp("M")
 print(f"  Factors: {len(factors)} months ({factors.index[0].strftime('%Y-%m')} to {factors.index[-1].strftime('%Y-%m')})")
 
 print()
@@ -504,7 +505,7 @@ def analyze_portfolio(port_df, ret_col, factors_df, label):
     """Run CAPM and 6-factor regressions, compute performance stats."""
     # Align dates
     port_df = port_df.set_index("date") if "date" in port_df.columns else port_df
-    port_df.index = pd.to_datetime(port_df.index) + pd.offsets.MonthEnd(0)
+    port_df.index = pd.to_datetime(port_df.index).to_period("M").to_timestamp("M")
 
     df = pd.DataFrame({"ret": port_df[ret_col]}).join(factors_df, how="inner").dropna()
 

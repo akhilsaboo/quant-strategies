@@ -2,7 +2,6 @@
 crsp_monthly.csv
 compustat_annual.csv
 ccm_link.csv
-*.zip
 
 # Python
 __pycache__/
@@ -11,3 +10,7 @@ __pycache__/
 
 # Old session logs
 quant_claude_code1txt
+
+# Sub-projects with their own repos / not part of this project
+ipo-impact/
+mega_ipo/

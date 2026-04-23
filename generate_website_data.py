@@ -5,12 +5,13 @@ and outputs everything as a single JSON file the HTML page consumes.
 """
 
 import json
+import os
 import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 import zipfile, io
 
-DATA_DIR = "/Users/akhilsaboo/Documents/quant"
+DATA_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # ═════════════════════════════════════════════════════════════════════════════
 # Load factor data for regressions
@@ -51,7 +52,7 @@ mom.replace([-99.99, -999], np.nan, inplace=True)
 ff5_m = compound_monthly(ff5)
 mom_m = compound_monthly(mom)
 factors = ff5_m.join(mom_m, how="inner").dropna(subset=["Mkt-RF"])
-factors.index = factors.index + pd.offsets.MonthEnd(0)
+factors.index = factors.index.to_period("M").to_timestamp("M")
 
 # ═════════════════════════════════════════════════════════════════════════════
 # Strategy definitions
@@ -158,7 +159,7 @@ full_results = pd.read_csv(f"{DATA_DIR}/cross_category_results.csv")
 def compute_analytics(port_df, ret_col, factors_df):
     """Compute full analytics for a return series."""
     port_df = port_df.copy()
-    port_df["date"] = pd.to_datetime(port_df["date"]) + pd.offsets.MonthEnd(0)
+    port_df["date"] = pd.to_datetime(port_df["date"]).dt.to_period("M").dt.to_timestamp("M")
     port_df = port_df.set_index("date").sort_index()
 
     ret = port_df[ret_col].dropna()
